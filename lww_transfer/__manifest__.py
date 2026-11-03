@@ -9,7 +9,6 @@
         'sale_management',
         'purchase',
         'account',
-        'hr_expense',
         'stock',
         'analytic',
     ],
