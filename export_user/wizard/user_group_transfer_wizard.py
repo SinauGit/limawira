@@ -350,11 +350,13 @@ class UserGroupTransferWizard(models.TransientModel):
             mname = item.get("name")
             if not mname:
                 continue
-            cand = Menu.search([("name", "=", mname)], limit=2)
+            cand = Menu.search([("name", "=", mname)])
+            if item.get("complete_name"):
+                cand = cand.filtered(lambda m: m.complete_name == item["complete_name"])
             if len(cand) == 1:
                 wanted.add(cand.id)
             else:
-                unresolved.append("Menu '%s' ambigu/tidak ditemukan" % mname)
+                unresolved.append("Menu '%s' ambigu/tidak ditemukan" % (item.get("complete_name") or mname))
         return wanted, unresolved
 
     def _resolve_views(self, row):
