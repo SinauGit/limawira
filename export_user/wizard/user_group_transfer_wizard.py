@@ -316,13 +316,28 @@ class UserGroupTransferWizard(models.TransientModel):
             return Group.browse(), "ambigu"
         return found, (None if found else "belum ada")
 
-    def _resolve_implied(self, row):
+    def _match_planned(self, planned, xid=None, name=None, category=None):
+        found = []
+        for gref in planned:
+            if xid:
+                if gref.get("xmlid") == xid:
+                    found.append(gref)
+            elif name and gref.get("name") == name:
+                if not category or not gref.get("cat_name") or gref["cat_name"] == category:
+                    found.append(gref)
+        return found[0] if len(found) == 1 else None
+
+    def _resolve_implied(self, row, planned):
         Group = self.env["res.groups"].sudo()
-        wanted, unresolved = set(), []
+        wanted, unresolved, pending = set(), [], []
         for xid in (row.get("implied_groups_xmlids") or []):
             g = self._ref(xid, "res.groups")
             if g:
                 wanted.add(g.id)
+                continue
+            gref = self._match_planned(planned, xid=xid)
+            if gref:
+                pending.append(gref)
             else:
                 unresolved.append("Implied group '%s' tidak ada di database ini" % xid)
         for item in (row.get("implied_groups_fallback") or []):
@@ -337,9 +352,13 @@ class UserGroupTransferWizard(models.TransientModel):
             cand = Group.search(dom, limit=2)
             if len(cand) == 1:
                 wanted.add(cand.id)
+                continue
+            gref = None if cand else self._match_planned(planned, name=iname, category=item.get("category"))
+            if gref:
+                pending.append(gref)
             else:
                 unresolved.append("Implied group '%s' tidak ditemukan/ambigu" % iname)
-        return wanted, unresolved
+        return wanted, unresolved, pending
 
     def _resolve_menus(self, row):
         Menu = self.env["ir.ui.menu"].sudo().with_context(**MENU_CTX)
@@ -383,12 +402,32 @@ class UserGroupTransferWizard(models.TransientModel):
                 unresolved.append("View '%s' ambigu/tidak ditemukan" % item.get("name"))
         return wanted, unresolved
 
-    def _plan_groups(self, items, plan):
-        for row in items:
-            if isinstance(row, dict):
-                self._plan_group_row(row, plan)
+    def _group_ref(self, row):
+        return {
+            "xmlid": row.get("group_xmlid"),
+            "name": row.get("name"),
+            "cat_xmlid": row.get("category_xmlid"),
+            "cat_name": row.get("category_name_fallback"),
+        }
 
-    def _plan_group_row(self, row, plan):
+    def _planned_groups(self, rows):
+        planned = []
+        for row in rows:
+            if not row.get("name"):
+                continue
+            gref = self._group_ref(row)
+            group, problem = self._resolve_group(gref)
+            if problem == "belum ada":
+                planned.append(gref)
+        return planned
+
+    def _plan_groups(self, items, plan):
+        rows = [row for row in items if isinstance(row, dict)]
+        planned = self._planned_groups(rows)
+        for row in rows:
+            self._plan_group_row(row, plan, planned)
+
+    def _plan_group_row(self, row, plan, planned):
         Group = self.env["res.groups"].sudo()
         name = row.get("name")
         if not name:
@@ -423,7 +462,7 @@ class UserGroupTransferWizard(models.TransientModel):
 
         gid = group.id or None
         if "implied_groups_xmlids" in row or "implied_groups_fallback" in row:
-            self._plan_implied(group, gid, gref, row, unit, plan)
+            self._plan_implied(group, gid, gref, row, unit, plan, planned)
         if "menus_xmlids" in row or "menus_fallback" in row:
             wanted, unresolved = self._resolve_menus(row)
             Menu = self.env["ir.ui.menu"].sudo().with_context(**MENU_CTX)
@@ -457,9 +496,9 @@ class UserGroupTransferWizard(models.TransientModel):
                 "op": "group_change", "gref": gref, "gid": group.id, "vals": vals,
             })
 
-    def _plan_implied(self, group, gid, gref, row, unit, plan):
+    def _plan_implied(self, group, gid, gref, row, unit, plan, planned):
         Group = self.env["res.groups"].sudo()
-        wanted, unresolved = self._resolve_implied(row)
+        wanted, unresolved, pending = self._resolve_implied(row, planned)
         wanted.discard(gid)
         for msg in unresolved:
             plan.blocked(unit, "implied", msg)
@@ -467,6 +506,12 @@ class UserGroupTransferWizard(models.TransientModel):
         for rid in sorted(wanted - current):
             plan.add(unit, "implied", "add", "Tambah implied group '%s'" % Group.browse(rid).display_name,
                      payload={"op": "implied_add", "gref": gref, "gid": gid, "target": rid})
+        for target_gref in pending:
+            if target_gref["name"] == gref["name"] and target_gref.get("xmlid") == gref.get("xmlid"):
+                continue
+            plan.add(unit, "implied", "add",
+                     "Tambah implied group '%s' (grup baru dari file ini)" % target_gref["name"],
+                     payload={"op": "implied_add", "gref": gref, "gid": gid, "target_gref": target_gref})
         for rid in sorted(current - wanted):
             plan.add(unit, "implied", "remove", "Cabut implied group '%s'" % Group.browse(rid).display_name,
                      payload={"op": "implied_remove", "gref": gref, "gid": gid, "target": rid})
@@ -644,36 +689,41 @@ class UserGroupTransferWizard(models.TransientModel):
         lines = self.line_ids.filtered(lambda l: l.apply and l.action != "blocked").sorted(lambda l: (l.sequence, l.id))
         if not lines:
             raise UserError("Tidak ada baris yang dicentang.")
-        units = {}
-        for line in lines:
-            units.setdefault(line.unit, []).append(line)
+        parsed = [(line, json.loads(line.payload)) for line in lines]
+        creations = [(line, p) for line, p in parsed if p["op"] == "group_create"]
+        others = [(line, p) for line, p in parsed if p["op"] != "group_create"]
         applied, skipped, notes = 0, 0, []
-        for unit, unit_lines in units.items():
-            unit_applied, unit_skipped, unit_notes = 0, 0, []
-            try:
-                with self.env.cr.savepoint():
-                    for line in unit_lines:
-                        payload = json.loads(line.payload)
-                        ok, note = getattr(self, "_op_" + payload["op"])(payload)
-                        if ok:
-                            unit_applied += 1
-                        else:
-                            unit_skipped += 1
-                        if note:
-                            unit_notes.append("[%s] %s" % (unit, note))
-            except Exception as e:
-                self.env.invalidate_all()
-                skipped += len(unit_lines)
-                notes.append("[%s] DIBATALKAN seluruhnya: %s" % (unit, e))
-                continue
-            applied += unit_applied
-            skipped += unit_skipped
-            notes += unit_notes
+        for phase in (creations, others):
+            units = {}
+            for line, payload in phase:
+                units.setdefault(line.unit, []).append(payload)
+            for unit, batch in units.items():
+                unit_applied, unit_skipped, unit_notes = self._run_unit(unit, batch)
+                applied += unit_applied
+                skipped += unit_skipped
+                notes += unit_notes
         text = ["Diterapkan: %s baris" % applied, "Dilewati/dibatalkan: %s baris" % skipped]
         if notes:
             text += ["", "Catatan:"] + ["- %s" % n for n in notes]
         self.write({"state": "done", "import_log": "\n".join(text)})
         return self._reopen()
+
+    def _run_unit(self, unit, batch):
+        applied, skipped, notes = 0, 0, []
+        try:
+            with self.env.cr.savepoint():
+                for payload in batch:
+                    ok, note = getattr(self, "_op_" + payload["op"])(payload)
+                    if ok:
+                        applied += 1
+                    else:
+                        skipped += 1
+                    if note:
+                        notes.append("[%s] %s" % (unit, note))
+        except Exception as e:
+            self.env.invalidate_all()
+            return 0, len(batch), ["[%s] DIBATALKAN seluruhnya: %s" % (unit, e)]
+        return applied, skipped, notes
 
     def _group_from_payload(self, p):
         Group = self.env["res.groups"].sudo()
@@ -736,10 +786,13 @@ class UserGroupTransferWizard(models.TransientModel):
     def _op_implied_add(self, p):
         Group = self.env["res.groups"].sudo()
         group = self._group_from_payload(p)
-        target = Group.browse(p["target"]).exists()
+        if p.get("target_gref"):
+            target, _problem = self._resolve_group(p["target_gref"])
+        else:
+            target = Group.browse(p["target"]).exists()
         if not group or not target:
-            return False, "Grup atau implied group tidak ditemukan"
-        if target in group.implied_ids:
+            return False, "Grup atau implied group tidak ditemukan (grup barunya belum dibuat?)"
+        if target == group or target in group.implied_ids:
             return True, None
         if group in target.trans_implied_ids:
             return False, "Implied group '%s' akan membuat siklus" % target.display_name
