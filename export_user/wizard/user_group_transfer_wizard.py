@@ -142,6 +142,10 @@ class UserGroupTransferWizard(models.TransientModel):
                 "name": u.name,
                 "groups_xmlids": [xid for (_g, xid) in g_ok],
                 "groups_names_fallback": [g.name for g in g_missing] if g_missing else [],
+                "groups_fallback": [
+                    {"name": g.name, "category": g.category_id.name or None}
+                    for g in g_missing
+                ],
             })
 
         data = json.dumps(payload, indent=2).encode("utf-8")
@@ -611,16 +615,28 @@ class UserGroupTransferWizard(models.TransientModel):
                 wanted.add(g.id)
             else:
                 unresolved.append("Grup '%s' tidak ada di database ini" % xid)
-        for gname in (row.get("groups_names_fallback") or []):
+        items = row.get("groups_fallback")
+        if items is None:
+            items = [{"name": n} for n in (row.get("groups_names_fallback") or [])]
+        for item in items:
+            gname = item.get("name")
             if not gname:
                 continue
-            cand = Group.search([("name", "=", gname)], limit=2)
+            dom = [("name", "=", gname)]
+            label = gname
+            if "category" in item:
+                label = "%s (%s)" % (gname, item["category"] or "-")
+                if item["category"]:
+                    dom.append(("category_id.name", "=", item["category"]))
+                else:
+                    dom.append(("category_id", "=", False))
+            cand = Group.search(dom, limit=2)
             if len(cand) == 1:
                 wanted.add(cand.id)
             elif cand:
-                unresolved.append("Nama grup '%s' tidak unik" % gname)
+                unresolved.append("Grup '%s' tidak unik" % label)
             else:
-                unresolved.append("Grup '%s' tidak ditemukan" % gname)
+                unresolved.append("Grup '%s' tidak ditemukan" % label)
         return wanted, unresolved
 
     def action_apply(self):
