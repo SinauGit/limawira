@@ -314,7 +314,6 @@ class UserGroupTransferWizard(models.TransientModel):
 
     def _resolve_implied(self, row):
         Group = self.env["res.groups"].sudo()
-        Category = self.env["ir.module.category"].sudo()
         wanted, unresolved = set(), []
         for xid in (row.get("implied_groups_xmlids") or []):
             g = self._ref(xid, "res.groups")
@@ -326,14 +325,12 @@ class UserGroupTransferWizard(models.TransientModel):
             iname = item.get("name")
             if not iname:
                 continue
-            cat_id = False
+            dom = [("name", "=", iname)]
             if item.get("category"):
-                cat = Category.search([("name", "=", item["category"])], limit=2)
-                if len(cat) != 1:
-                    unresolved.append("Kategori implied group '%s' tidak unik/tidak ada" % iname)
-                    continue
-                cat_id = cat.id
-            cand = Group.search([("name", "=", iname), ("category_id", "=", cat_id)], limit=2)
+                dom.append(("category_id.name", "=", item["category"]))
+            else:
+                dom.append(("category_id", "=", False))
+            cand = Group.search(dom, limit=2)
             if len(cand) == 1:
                 wanted.add(cand.id)
             else:
