@@ -75,9 +75,7 @@ class ProjectProject(models.Model):
     )
     x_release_threshold = fields.Float(
         string='WIP Release Threshold (%)',
-        default=lambda self: self.env['wip.release.config']._get_for_company(
-            self.env.company
-        ).release_threshold or 90.0,
+        default=lambda self: self.env.company.x_default_release_threshold or 90.0,
     )
     x_wip_account_id = fields.Many2one(
         'account.account',
@@ -230,27 +228,27 @@ class ProjectProject(models.Model):
     @api.depends(
         'x_master_project_id',
         'x_master_project_id.x_sale_order_id',
-        'x_master_project_id.x_sale_order_id.amount_total',
+        'x_master_project_id.x_sale_order_id.amount_untaxed',
     )
     def _compute_x_contract_value(self):
         for project in self:
             order = project.x_master_project_id.x_sale_order_id
-            project.x_contract_value = order.amount_total if order else 0.0
+            project.x_contract_value = order.amount_untaxed if order else 0.0
 
     @api.depends(
         'x_master_project_id',
         'x_master_project_id.account_id',
         'x_master_project_id.x_sale_order_id',
-        'x_master_project_id.x_sale_order_id.amount_total',
+        'x_master_project_id.x_sale_order_id.amount_untaxed',
         'x_master_project_id.x_sale_order_id.invoice_ids',
         'x_master_project_id.x_sale_order_id.invoice_ids.state',
-        'x_master_project_id.x_sale_order_id.invoice_ids.amount_total',
+        'x_master_project_id.x_sale_order_id.invoice_ids.amount_untaxed',
     )
     def _compute_x_invoice_progress(self):
         for project in self:
             master = project.x_master_project_id
             order = master.x_sale_order_id
-            contract = order.amount_total if order else 0.0
+            contract = order.amount_untaxed if order else 0.0
             invoiced = master._get_invoiced_amount() if order else 0.0
             project.x_invoiced_amount = invoiced
             if not contract:
@@ -273,7 +271,7 @@ class ProjectProject(models.Model):
                 for line in invoice.invoice_line_ids
             )
             if touches:
-                total += invoice.amount_total
+                total += invoice.amount_untaxed
         return total
 
     def _get_unreleased_wip_lines(self):
@@ -454,19 +452,16 @@ class ProjectProject(models.Model):
         values = {}
         if not company:
             return values
-        config = self.env['wip.release.config']._get_for_company(company)
-        if not config:
-            return values
         mapping = {
-            'x_wip_account_id': config.wip_account_id.id,
-            'x_cogs_account_id': config.cogs_account_id.id,
-            'x_wip_journal_id': config.wip_journal_id.id,
+            'x_wip_account_id': company.x_default_wip_account_id.id,
+            'x_cogs_account_id': company.x_default_cogs_account_id.id,
+            'x_wip_journal_id': company.x_default_wip_journal_id.id,
         }
         for field_name, default_id in mapping.items():
             if default_id and not current.get(field_name):
                 values[field_name] = default_id
-        if not current.get('x_release_threshold') and config.release_threshold:
-            values['x_release_threshold'] = config.release_threshold
+        if not current.get('x_release_threshold') and company.x_default_release_threshold:
+            values['x_release_threshold'] = company.x_default_release_threshold
         return values
 
     @api.onchange('company_id')
@@ -509,15 +504,6 @@ class ProjectProject(models.Model):
                 project.write(values)
                 updated |= project
         return len(updated)
-
-    @api.model
-    def action_refresh_wip_dashboard(self):
-        if not self.env.user.has_group('lww_wip_release.group_wip_release'):
-            raise UserError(_(
-                'You are not allowed to refresh WIP release data.'
-            ))
-        self._cron_update_wip_release_status()
-        return True
 
     @api.model
     def get_wip_dashboard_data(self, company_id=False, search='', status=False,

@@ -20,7 +20,7 @@ class SaleOrder(models.Model):
     )
     x_current_contract_value = fields.Monetary(
         string='Current Contract Value',
-        related='amount_total',
+        related='amount_untaxed',
         currency_field='currency_id',
     )
     x_revision_ids = fields.One2many(
@@ -61,7 +61,7 @@ class SaleOrder(models.Model):
             if order.state not in ('sale',):
                 continue
             old_value = order.x_last_contract_value
-            new_value = order.amount_total
+            new_value = order.amount_untaxed
             if (
                 not order.x_original_contract_value
                 and not order.x_revision_ids
@@ -88,8 +88,8 @@ class SaleOrder(models.Model):
         res = super().action_confirm()
         for order in self:
             order.with_context(**{SKIP_CTX: True}).sudo().write({
-                'x_original_contract_value': order.amount_total,
-                'x_last_contract_value': order.amount_total,
+                'x_original_contract_value': order.amount_untaxed,
+                'x_last_contract_value': order.amount_untaxed,
             })
         return res
 
