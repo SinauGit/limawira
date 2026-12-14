@@ -1,0 +1,8 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_dp_release_batch_user,dp.release.batch.user,model_dp_release_batch,lww_dp_release.group_dp_release,1,1,1,1
+access_dp_release_line_user,dp.release.line.user,model_dp_release_line,lww_dp_release.group_dp_release,1,1,1,1
+access_dp_release_wizard_user,dp.release.wizard.user,model_dp_release_wizard,lww_dp_release.group_dp_release,1,1,1,1
+access_dp_release_wizard_line_user,dp.release.wizard.line.user,model_dp_release_wizard_line,lww_dp_release.group_dp_release,1,1,1,1
+access_dp_release_config_user,dp.release.config.user,model_dp_release_config,lww_dp_release.group_dp_release,1,1,1,1
+access_dp_release_batch_readonly,dp.release.batch.readonly,model_dp_release_batch,account.group_account_readonly,1,0,0,0
+access_dp_release_line_readonly,dp.release.line.readonly,model_dp_release_line,account.group_account_readonly,1,0,0,0

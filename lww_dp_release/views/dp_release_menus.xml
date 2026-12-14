@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_dp_release_root" name="DP Release" sequence="96" groups="lww_dp_release.group_dp_release"/>
+    <menuitem id="menu_dp_release_dashboard" name="Dashboard" parent="menu_dp_release_root" action="lww_dp_release.action_dp_dashboard" sequence="5"/>
+    <menuitem id="menu_dp_release_operations" name="Operations" parent="menu_dp_release_root" sequence="10"/>
+    <menuitem id="menu_dp_release_workbench" name="Release Workbench" parent="menu_dp_release_operations" action="action_dp_release_workbench" sequence="10"/>
+    <menuitem id="menu_dp_release_run" name="Run DP Release" parent="menu_dp_release_operations" action="lww_dp_release.action_dp_release_wizard" sequence="15"/>
+    <menuitem id="menu_dp_release_batch" name="Release Batches" parent="menu_dp_release_operations" action="action_dp_release_batch" sequence="20"/>
+    <menuitem id="menu_dp_release_line" name="Release History" parent="menu_dp_release_operations" action="action_dp_release_line" sequence="30"/>
+    <menuitem id="menu_dp_release_defaults" name="Company Defaults" parent="menu_dp_release_root" action="action_dp_release_config" sequence="90"/>
+</odoo>

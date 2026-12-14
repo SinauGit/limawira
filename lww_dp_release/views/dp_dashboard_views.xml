@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_dp_dashboard" model="ir.actions.client">
+        <field name="name">DP Release Dashboard</field>
+        <field name="tag">lww_dp_release.dashboard</field>
+    </record>
+</odoo>

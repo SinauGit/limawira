@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_dp_release_config_list" model="ir.ui.view">
+        <field name="name">dp.release.config.list</field>
+        <field name="model">dp.release.config</field>
+        <field name="arch" type="xml">
+            <list string="DP Release Defaults" editable="bottom">
+                <field name="company_id" options="{'no_create': True}"/>
+                <field name="dp_account_id" options="{'no_create': True}"/>
+                <field name="sales_account_id" options="{'no_create': True}"/>
+                <field name="dp_journal_id" options="{'no_create': True}"/>
+                <field name="release_threshold"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_dp_release_config" model="ir.actions.act_window">
+        <field name="name">DP Release Defaults</field>
+        <field name="res_model">dp.release.config</field>
+        <field name="view_mode">list</field>
+    </record>
+</odoo>
